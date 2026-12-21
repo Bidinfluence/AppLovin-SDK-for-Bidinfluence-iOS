@@ -1,0 +1,8 @@
+# Excluded from `git archive` release/source packages (see sibling BidinfluenceSDKAppLovinTestApp for QA).
+testApp export-ignore
+testApp-ios export-ignore
+testApp-iosUITests export-ignore
+testApp-Info.plist export-ignore
+legacyIntegration export-ignore
+build export-ignore
+bidinfluenceSdk.xcodeproj/xcshareddata/xcschemes/testApp-ios.xcscheme export-ignore

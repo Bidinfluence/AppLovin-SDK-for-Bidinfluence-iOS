@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate-ios:
+    name: Validate iOS package
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+          bundler-cache: true
+
+      - name: Install CocoaPods
+        run: gem install cocoapods
+
+      - name: Lint BidinfluenceSDKAppLovin podspec
+        run: pod lib lint BidinfluenceSDKAppLovin.podspec --allow-warnings --verbose
+
+      - name: Lint BidinfluenceSDKAppLovinLegacy podspec
+        run: pod lib lint BidinfluenceSDKAppLovinLegacy.podspec --allow-warnings --verbose
+
+      - name: Verify in-repo spec layout
+        run: |
+          VERSION=$(grep -m1 'spec\.version' BidinfluenceSDKAppLovin.podspec | sed -n 's/.*spec\.version[^"]*"\([^"]*\)".*/\1/p')
+          test -f "BidinfluenceSDKAppLovin/${VERSION}/BidinfluenceSDKAppLovin.podspec"
+          test -f "BidinfluenceSDKAppLovinLegacy/${VERSION}/BidinfluenceSDKAppLovinLegacy.podspec"
+
+      - name: Resolve Swift package
+        run: swift package resolve
+
+      - name: Describe Swift package
+        run: swift package describe --type json > /dev/null
+
+  unit-tests:
+    name: Unit tests
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+          bundler-cache: true
+
+      - name: Install CocoaPods
+        run: gem install cocoapods
+
+      - name: Run unit tests
+        run: chmod +x scripts/run-unit-tests.sh && ./scripts/run-unit-tests.sh

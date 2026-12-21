@@ -1,0 +1,14 @@
+platform :ios, '14.0'
+use_frameworks!
+
+# Bidinfluence podspecs live in this repo (no CocoaPods Trunk required)
+source 'https://github.com/Bidinfluence/AppLovin-SDK-for-Bidinfluence-iOS.git'
+source 'https://cdn.cocoapods.org/'
+
+target 'YourApp' do
+  pod 'BidinfluenceSDKAppLovinLegacy', '1.0.0'
+end
+
+# Install only one Bidinfluence AppLovin pod. Do not install the modern and legacy variants in the same target.
+# BidinfluenceSDKAppLovinLegacy pulls AppLovinSDK transitively (no Google IMA).
+# Add `pod 'AppLovinSDK', '>= 13.0.0', '< 14.0'` only if you need to pin a specific MAX version.

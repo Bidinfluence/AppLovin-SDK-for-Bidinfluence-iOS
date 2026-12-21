@@ -1,0 +1,133 @@
+name: Publish SDK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  validate:
+    name: Validate on macOS
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+          bundler-cache: true
+
+      - name: Install CocoaPods
+        run: gem install cocoapods
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            VERSION=${GITHUB_REF#refs/tags/v}
+          else
+            VERSION=$(git describe --tags --abbrev=0 2>/dev/null || true)
+            if [[ -z "$VERSION" ]]; then
+              echo "::error::No git tag found."
+              exit 1
+            fi
+            VERSION=${VERSION#v}
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Verify version alignment
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          MODERN=$(grep -m1 'spec\.version' BidinfluenceSDKAppLovin.podspec | sed -n 's/.*spec\.version[^"]*"\([^"]*\)".*/\1/p')
+          LEGACY=$(grep -m1 'spec\.version' BidinfluenceSDKAppLovinLegacy.podspec | sed -n 's/.*spec\.version[^"]*"\([^"]*\)".*/\1/p')
+          SDK=$(grep 'sdkVersion' bidinfluenceSdk/Core/Constants.swift | sed -n 's/.*"\([^"]*\)".*/\1/p')
+          test "$MODERN" = "$VERSION"
+          test "$LEGACY" = "$VERSION"
+          test "$SDK" = "$VERSION"
+          test -f "BidinfluenceSDKAppLovin/${VERSION}/BidinfluenceSDKAppLovin.podspec"
+          test -f "BidinfluenceSDKAppLovinLegacy/${VERSION}/BidinfluenceSDKAppLovinLegacy.podspec"
+
+      - name: Sync in-repo CocoaPods spec
+        run: ./scripts/sync-cocoapods-spec.sh
+
+      - name: Ensure sync did not modify tracked specs
+        run: git diff --exit-code
+
+      - name: Lint modern podspec
+        run: pod lib lint BidinfluenceSDKAppLovin.podspec --allow-warnings --verbose
+
+      - name: Lint legacy podspec
+        run: pod lib lint BidinfluenceSDKAppLovinLegacy.podspec --allow-warnings --verbose
+
+      - name: Run unit tests
+        run: chmod +x scripts/run-unit-tests.sh && ./scripts/run-unit-tests.sh
+
+      - name: Validate Package.swift
+        run: |
+          swift package resolve
+          swift package describe --type json > /dev/null
+
+  publish-release:
+    name: Create GitHub Release
+    runs-on: macos-latest
+    needs: validate
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Extract version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            VERSION=${GITHUB_REF#refs/tags/v}
+          else
+            VERSION=$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ steps.version.outputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists"
+            exit 0
+          fi
+          gh release create "$TAG" \
+            --target "${{ github.sha }}" \
+            --title "Release ${{ steps.version.outputs.version }}" \
+            --notes "$(cat <<EOF
+          ## BidinfluenceSDKAppLovin v${{ steps.version.outputs.version }}
+
+          Install via in-repo CocoaPods spec (no Trunk):
+
+          \`\`\`ruby
+          # Modern, iOS 15+
+          source 'https://github.com/Bidinfluence/AppLovin-SDK-for-Bidinfluence-iOS.git'
+          source 'https://cdn.cocoapods.org/'
+
+          platform :ios, '15.0'
+          pod 'BidinfluenceSDKAppLovin', '${{ steps.version.outputs.version }}'
+          \`\`\`
+
+          \`\`\`ruby
+          # Legacy, iOS 14+
+          source 'https://github.com/Bidinfluence/AppLovin-SDK-for-Bidinfluence-iOS.git'
+          source 'https://cdn.cocoapods.org/'
+
+          platform :ios, '14.0'
+          pod 'BidinfluenceSDKAppLovinLegacy', '${{ steps.version.outputs.version }}'
+          \`\`\`
+
+          Install only one Bidinfluence AppLovin pod per target.
+          EOF
+          )"
